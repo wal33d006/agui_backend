@@ -4,8 +4,8 @@
 # and a bare state schema. No A2UI, no state streaming, no todos.
 # Purpose: observe raw AG-UI events without any demo machinery in the way.
 #
-# Strict isolation rule: this module must NOT import from src.demo or any
-# other agent under src/. If you find yourself wanting cross-agent imports,
+# Strict isolation rule: this module must NOT import from src.demo or
+# src.food_discovery. If you find yourself wanting cross-agent imports,
 # the abstraction is wrong.
 
 import os

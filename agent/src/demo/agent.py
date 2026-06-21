@@ -4,8 +4,8 @@
 # prompt into a single LangGraph `create_agent()` graph. Exposed as `graph`
 # so serve.py (or langgraph dev) can import it directly.
 #
-# Strict isolation rule: this module must NOT import from other agents under
-# src/. If you find yourself wanting cross-agent imports, the abstraction is wrong.
+# Strict isolation rule: this module must NOT import from src.food_discovery.
+# If you find yourself wanting cross-agent imports, the abstraction is wrong.
 
 import os
 
@@ -15,12 +15,14 @@ from langchain_openai import ChatOpenAI
 
 from src.demo.a2ui_dynamic_schema import generate_a2ui
 from src.demo.a2ui_fixed_schema import search_flights
+from src.demo.a2ui.user_profile_fixed_schema import get_user, get_button
+from src.demo.a2ui.counter_fixed_schema import build_counter
 from src.demo.action_middleware import ActionMiddleware
 from src.demo.prompt import DEMO_SYSTEM_PROMPT
 from src.demo.query import query_data
 from src.demo.state import DemoAgentState
 from src.demo.todos import todo_tools
-
+from src.demo.counter import counter_tools
 
 LITELLM_BASE_URL = os.getenv("LITELLM_BASE_URL")
 
@@ -32,11 +34,12 @@ _model = ChatOpenAI(
 
 graph = create_agent(
     model=_model,
-    tools=[query_data, *todo_tools, generate_a2ui, search_flights],
+    tools=[query_data, *todo_tools, *counter_tools, generate_a2ui, search_flights, get_user, get_button, build_counter],
     middleware=[
-        # ActionMiddleware first so silent UI actions can short-circuit
-        # the model entirely (jump_to "end") before CopilotKit's tool
-        # injection adds work the LLM doesn't need to do.
+        # ActionMiddleware first so deterministic UI actions (increment /
+        # decrement) short-circuit the model before CopilotKit injects any
+        # frontend tool list. Returns `jump_to: "end"` after handling, so
+        # the LLM is never invoked for a click.
         ActionMiddleware(),
         CopilotKitMiddleware(),
         StateStreamingMiddleware(

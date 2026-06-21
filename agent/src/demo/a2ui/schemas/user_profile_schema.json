@@ -1,0 +1,12 @@
+[
+  {
+    "id": "root",
+    "component": "UserProfile",
+    "name": {
+      "path": "name"
+    },
+    "email": {
+      "path": "email"
+    }
+  }
+]

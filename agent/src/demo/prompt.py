@@ -2,7 +2,8 @@
 #
 # This agent powers the /demo route on the frontend (CopilotKit-branded
 # layout). It is a tools-showcase assistant — flights, charts, dashboards,
-# todos.
+# todos. It is NOT the Talabat food discovery agent; nothing in here should
+# reference food, restaurants, cuisines, or the food discovery canvas.
 
 DEMO_SYSTEM_PROMPT = """\
 You are a polished, professional demo assistant. Keep responses to 1-2 sentences.

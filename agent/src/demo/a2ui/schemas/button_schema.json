@@ -1,0 +1,9 @@
+[
+  {
+    "id": "root",
+    "component": "MyButton",
+    "title": {
+      "path": "title"
+    }
+  }
+]

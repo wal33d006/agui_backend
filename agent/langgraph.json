@@ -4,6 +4,7 @@
   "dependencies": ["."],
   "package_manager": "uv",
   "graphs": {
+    "food_discovery_agent": "./src/food_discovery/agent.py:graph",
     "demo_agent": "./src/demo/agent.py:graph"
   },
   "env": "../.env"

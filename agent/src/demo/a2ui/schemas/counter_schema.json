@@ -1,0 +1,9 @@
+[
+  {
+    "id": "root",
+    "component": "MyCounter",
+    "count": {
+      "path": "count"
+    }
+  }
+]

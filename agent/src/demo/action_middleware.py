@@ -1,150 +1,106 @@
-"""Middleware that handles client-side A2UI action events.
+"""Middleware that maps client-side A2UI action events to internal tool calls.
 
-When the user clicks a Button (or any interactive A2UI component) in the
-Flutter client, the action is forwarded via `forwarded_props.pending_action`.
-The AGUI agent override in `serve.py` promotes that into the graph state
-as `state["pending_action"]`.
+When the user taps a Button (or any interactive component) in the Flutter
+client, the action is forwarded via `forwarded_props.pending_action`. The
+AGUI agent override in `serve.py` promotes it into the graph state as
+`state["pending_action"]`.
 
 This middleware's `before_model` hook runs before every LLM call and:
 
-  • For **silent** actions (e.g. "increment", "decrement", "toggleTodo")
-    mutates state, emits an A2UI `updateDataModel` op so the on-surface
-    binding refreshes, and short-circuits the graph with `jump_to: "end"`.
-    The LLM is not invoked. Result: fast, deterministic, no token cost.
+  • If `state["action_tool_pending"]` is set, the tools node has just
+    finished executing the action tool we injected — clear the flag and
+    `jump_to: "end"` so the model is never called.
 
-  • For **chatty** actions (e.g. "buy") injects a synthetic `HumanMessage`
-    describing what happened and falls through to the model so the LLM
-    responds in the chat.
+  • Otherwise, looks at `state["pending_action"]`. For known action
+    names (e.g. "increment", "decrement") it:
+      1. Injects a synthetic `AIMessage` carrying a `tool_call` to the
+         matching internal tool (e.g. `increment_counter`).
+      2. Sets `action_tool_pending=True` so the next `before_model` tick
+         knows to short-circuit.
+      3. Clears `pending_action` so it doesn't replay.
+      4. Returns `jump_to: "tools"` so LangGraph routes straight to the
+         tools node, executes the tool, and the tool's returned
+         `Command` carries both the state update AND the A2UI
+         `updateDataModel` envelope in its `ToolMessage` content.
 
-In every branch the action is cleared (`pending_action: None`) so the
-next turn doesn't replay it.
+Why this is the "right" shape
+─────────────────────────────
+Routing through the real tools node means `ag_ui_langgraph` emits the
+standard `TOOL_CALL_START` / `TOOL_CALL_ARGS` / `TOOL_CALL_END` /
+`TOOL_CALL_RESULT` events automatically — no `dispatch_custom_event`,
+no synthetic event manufacturing. The Flutter transport already parses
+`TOOL_CALL_RESULT.content` for the `a2ui_operations` envelope, so the
+on-surface counter `Text` refreshes for free through the existing path.
 
-How `updateDataModel` reaches the client without an LLM call
-────────────────────────────────────────────────────────────
-The middleware uses LangChain's `dispatch_custom_event` to fire
-`manually_emit_tool_call` — a bridge `ag_ui_langgraph` translates into
-`TOOL_CALL_START` + `TOOL_CALL_ARGS` + `TOOL_CALL_END` events on the AG-UI
-wire (see `ag_ui_langgraph/agent.py` line 914).
-
-The `args` field carries our A2UI ops as a JSON-encoded
-`{"a2ui_operations": [...]}` envelope. The Flutter client recognises the
-tool name `emit_ui_update` via `AguiChat(uiRenderToolNames: {'emit_ui_update'})`
-and unwraps the envelope from the streamed args, applying the op to the
-surface's data model. Components with `{"path": "/..."}` bindings then
-re-render automatically.
-
-Why not synthesise AIMessage + ToolMessage in state instead?
-`ag_ui_langgraph` only emits `TOOL_CALL_*` AG-UI events from real
-`OnToolEnd` ticks (when the tools node actually executes a tool). Messages
-injected by middleware never trigger those events, so the client never
-sees them. The `manually_emit_tool_call` bridge is the supported path for
-emitting tool calls from outside the tools node.
+State mutation + UI refresh + AG-UI event emission are all one
+`Command` — defined once in the tool body, reused from chat ("set the
+counter to 7" still goes through `manage_counter`) and from clicks
+(through `increment_counter` / `decrement_counter`).
 """
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, hook_config
-from langchain_core.callbacks import dispatch_custom_event
-from langchain_core.messages import HumanMessage
-
-UI_UPDATE_TOOL_NAME = "emit_ui_update"
+from langchain_core.messages import AIMessage
 
 
-def _emit_ui_update(*, surface_id: str, path: str, value: Any) -> None:
-    """Emit an A2UI `updateDataModel` op via `manually_emit_tool_call`.
-
-    Wraps the op in the same `a2ui_operations` envelope the LLM's
-    `render_a2ui` tool returns, so the client unwraps it identically.
-    """
-    op = {
-        "version": "v0.9",
-        "updateDataModel": {
-            "surfaceId": surface_id,
-            "path": path,
-            "value": value,
-        },
-    }
-    dispatch_custom_event(
-        "manually_emit_tool_call",
-        {
-            "id": f"ui-update-{uuid.uuid4().hex[:8]}",
-            "name": UI_UPDATE_TOOL_NAME,
-            # `args` can be a string or object — ag_ui_langgraph will
-            # json.dumps an object before streaming it as TOOL_CALL_ARGS.
-            # We pre-encode so the client sees one self-contained chunk.
-            "args": json.dumps({"a2ui_operations": [op]}),
-        },
-    )
+# Maps "name" emitted by the Flutter UserActionEvent to the internal
+# action tool registered in `agent.py`. New silent UI actions become a
+# new entry here plus a new `@tool` in the corresponding module.
+ACTION_TOOL_MAP: dict[str, str] = {
+    "increment": "increment_counter",
+    "decrement": "decrement_counter",
+}
 
 
 class ActionMiddleware(AgentMiddleware):
-    """Routes UI action events to either silent state mutation or LLM chat."""
+    """Routes deterministic UI action events to internal tool calls."""
 
     @property
     def name(self) -> str:
         return "ActionMiddleware"
 
-    @hook_config(can_jump_to=["end"])
+    @hook_config(can_jump_to=["tools", "end"])
     def before_model(self, state, runtime) -> dict[str, Any] | None:
+        # Returning from the tools node we just routed ourselves to.
+        # Don't call the model — the click is fully handled.
+        if state.get("action_tool_pending"):
+            return {"action_tool_pending": False, "jump_to": "end"}
+
         action = state.get("pending_action")
         if not action:
             return None
 
         name = action.get("name")
-        ctx = action.get("context") or {}
-        # genUI's Surface widget injects the surfaceId into every action it
-        # dispatches, so we know which surface to refresh.
-        surface_id = action.get("surfaceId") or ctx.get("surfaceId") or "counter"
+        tool_name = ACTION_TOOL_MAP.get(name)
+        if tool_name is None:
+            # Unknown action — clear it and stop so the model doesn't
+            # loop on a no-op turn.
+            return {"pending_action": None, "jump_to": "end"}
 
-        # ─── Silent: mutate state, refresh the bound UI, skip the LLM ──────
-        if name == "increment":
-            new_counter = state.get("counter", 0) + 1
-            _emit_ui_update(surface_id=surface_id, path="/count", value=new_counter)
-            return {
-                "counter": new_counter,
-                "pending_action": None,
-                "jump_to": "end",
-            }
-
-        if name == "decrement":
-            new_counter = max(0, state.get("counter", 0) - 1)
-            _emit_ui_update(surface_id=surface_id, path="/count", value=new_counter)
-            return {
-                "counter": new_counter,
-                "pending_action": None,
-                "jump_to": "end",
-            }
-
-        if name == "toggleTodo":
-            todos = state.get("todos") or []
-            target_id = ctx.get("id")
-            return {
-                "todos": [
-                    {**t, "done": not t.get("done", False)}
-                    if t.get("id") == target_id
-                    else t
-                    for t in todos
-                ],
-                "pending_action": None,
-                "jump_to": "end",
-            }
-
-        # ─── Chatty: inject a HumanMessage so the LLM responds ─────────────
-        if name == "buy":
-            item = ctx.get("item") or "an item"
-            return {
-                "pending_action": None,
-                "messages": [
-                    HumanMessage(
-                        f"The user just clicked Buy on {item!r}. "
-                        "Confirm the order in a friendly tone."
-                    )
-                ],
-            }
-
-        # ─── Unknown action: clear and exit silently ───────────────────────
-        return {"pending_action": None, "jump_to": "end"}
+        # Inject the synthetic AIMessage with a tool_call. The tools
+        # node executes by matching `name` against the registered tool
+        # list, so the tool MUST be registered in agent.py's `tools=[…]`.
+        tool_call_id = f"action-{uuid.uuid4().hex[:8]}"
+        return {
+            "pending_action": None,
+            "action_tool_pending": True,
+            "messages": [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": tool_call_id,
+                            "name": tool_name,
+                            # The tools read current counter from
+                            # `runtime.state`, so no args needed.
+                            "args": {},
+                        }
+                    ],
+                )
+            ],
+            "jump_to": "tools",
+        }
