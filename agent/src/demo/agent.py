@@ -23,6 +23,8 @@ from src.demo.query import query_data
 from src.demo.state import DemoAgentState
 from src.demo.todos import todo_tools
 from src.demo.counter import counter_tools
+from src.demo.cart import cart_tools
+from src.demo.food import food_tools
 
 LITELLM_BASE_URL = os.getenv("LITELLM_BASE_URL")
 
@@ -34,7 +36,7 @@ _model = ChatOpenAI(
 
 graph = create_agent(
     model=_model,
-    tools=[query_data, *todo_tools, *counter_tools, generate_a2ui, search_flights, get_user, get_button, build_counter],
+    tools=[query_data, *todo_tools, *counter_tools, *cart_tools, *food_tools, generate_a2ui, search_flights, get_user, get_button, build_counter],
     middleware=[
         # ActionMiddleware first so deterministic UI actions (increment /
         # decrement) short-circuit the model before CopilotKit injects any

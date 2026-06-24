@@ -1,0 +1,10 @@
+[
+  {
+    "id": "root",
+    "component": "RestaurantMenu",
+    "restaurantName": { "path": "/restaurantName" },
+    "items": { "path": "/items" },
+    "cartCount": { "path": "/cartCount" },
+    "cartTotal": { "path": "/cartTotal" }
+  }
+]

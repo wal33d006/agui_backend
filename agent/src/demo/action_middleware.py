@@ -53,6 +53,19 @@ from langchain_core.messages import AIMessage
 ACTION_TOOL_MAP: dict[str, str] = {
     "increment": "increment_counter",
     "decrement": "decrement_counter",
+    # Two-step cart flow (see cart.py). `toggleCartItem` carries the tapped
+    # item id in its action `context`, which is forwarded as the tool's args.
+    "toggleCartItem": "toggle_cart_item",
+    "cartCheckout": "cart_checkout",
+    "cartPay": "cart_pay",
+    # Food-ordering flow (see food.py). `selectRestaurant` / `addToCart` /
+    # `removeFromCart` carry an id in their action `context`.
+    "selectRestaurant": "select_restaurant",
+    "addToCart": "add_to_cart",
+    "removeFromCart": "remove_from_cart",
+    "viewCheckout": "view_checkout",
+    "listRestaurants": "list_restaurants",
+    "payOrder": "pay_order",
 }
 
 
@@ -84,6 +97,12 @@ class ActionMiddleware(AgentMiddleware):
         # Inject the synthetic AIMessage with a tool_call. The tools
         # node executes by matching `name` against the registered tool
         # list, so the tool MUST be registered in agent.py's `tools=[…]`.
+        #
+        # The action's `context` becomes the tool args, so an action like
+        # toggleCartItem with context {"item_id": "p1"} calls
+        # toggle_cart_item(item_id="p1"). Counter actions carry an empty
+        # context, so their tools are called with no args — unchanged.
+        tool_args = action.get("context") or {}
         tool_call_id = f"action-{uuid.uuid4().hex[:8]}"
         return {
             "pending_action": None,
@@ -95,9 +114,7 @@ class ActionMiddleware(AgentMiddleware):
                         {
                             "id": tool_call_id,
                             "name": tool_name,
-                            # The tools read current counter from
-                            # `runtime.state`, so no args needed.
-                            "args": {},
+                            "args": tool_args,
                         }
                     ],
                 )

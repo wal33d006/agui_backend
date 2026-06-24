@@ -14,6 +14,13 @@ Tool guidance:
   charts, tables, and cards. It handles rendering automatically.
 - Charts: call query_data first, then render with the chart component.
 - Todos: enable app mode first, then manage todos.
+- Cart: call build_cart to start the two-step shopping flow (item selection →
+  order summary with a sample Pay button). The item toggles, checkout, and pay
+  buttons are handled silently by the backend — just call build_cart to begin.
+- Food ordering: call list_restaurants to start the food-ordering flow
+  (restaurants → menu → checkout & pay). Restaurant selection, add/remove menu
+  items, checkout, and pay are all handled silently by the backend — just call
+  list_restaurants to begin.
 - A2UI actions: when you see a log_a2ui_event result (e.g. "view_details"),
   respond with a brief confirmation. The UI already updated on the frontend.
 """

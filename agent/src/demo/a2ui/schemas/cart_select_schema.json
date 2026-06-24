@@ -1,0 +1,8 @@
+[
+  {
+    "id": "root",
+    "component": "CartSelector",
+    "items": { "path": "/items" },
+    "total": { "path": "/total" }
+  }
+]

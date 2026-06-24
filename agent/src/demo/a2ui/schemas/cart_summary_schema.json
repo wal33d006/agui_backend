@@ -1,0 +1,10 @@
+[
+  {
+    "id": "root",
+    "component": "CartSummary",
+    "items": { "path": "/items" },
+    "total": { "path": "/total" },
+    "status": { "path": "/status" },
+    "payAction": { "path": "/payAction" }
+  }
+]

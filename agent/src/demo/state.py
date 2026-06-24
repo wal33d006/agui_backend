@@ -22,6 +22,18 @@ class DemoAgentState(BaseAgentState):
     # without a counter doesn't fail input-schema filtering.
     counter: NotRequired[int]
 
+    # Shared source of truth for the two-step cart flow (see cart.py). Holds
+    # the item catalog with a per-item `selected` flag. Mirrored to the client
+    # like `counter`; selection set in step 1 is read back in step 2 from here.
+    cart: NotRequired[list[dict[str, Any]]]
+
+    # Shared state for the food-ordering flow (see food.py). `selected_restaurant_id`
+    # tracks which restaurant's menu is open; `food_cart` holds the added items as
+    # {id, name, price, qty}. Both are carried across the list → menu → checkout
+    # steps and mirrored to the client like `counter` / `cart`.
+    selected_restaurant_id: NotRequired[Optional[str]]
+    food_cart: NotRequired[list[dict[str, Any]]]
+
     # Out-of-band channel for UI action events. The Flutter client packs
     # button taps into `forwarded_props.pending_action`; the AGUI agent
     # override in `serve.py` promotes that into this slot so ActionMiddleware
