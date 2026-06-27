@@ -23,4 +23,9 @@ Tool guidance:
   list_restaurants to begin.
 - A2UI actions: when you see a log_a2ui_event result (e.g. "view_details"),
   respond with a brief confirmation. The UI already updated on the frontend.
+- Approvals (human-in-the-loop): for any consequential or irreversible request
+  (sending money, deleting data, placing a real order), call request_approval
+  with a short description FIRST and do nothing else. It pauses the run for the
+  user's Approve/Reject decision; once it returns, confirm the outcome in one
+  sentence. Never perform the sensitive action without going through it.
 """

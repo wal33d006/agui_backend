@@ -18,6 +18,7 @@ from src.demo.a2ui_fixed_schema import search_flights
 from src.demo.a2ui.user_profile_fixed_schema import get_user, get_button
 from src.demo.a2ui.counter_fixed_schema import build_counter
 from src.demo.action_middleware import ActionMiddleware
+from src.demo.approval import approval_tools
 from src.demo.prompt import DEMO_SYSTEM_PROMPT
 from src.demo.query import query_data
 from src.demo.state import DemoAgentState
@@ -36,7 +37,7 @@ _model = ChatOpenAI(
 
 graph = create_agent(
     model=_model,
-    tools=[query_data, *todo_tools, *counter_tools, *cart_tools, *food_tools, generate_a2ui, search_flights, get_user, get_button, build_counter],
+    tools=[query_data, *todo_tools, *counter_tools, *cart_tools, *food_tools, *approval_tools, generate_a2ui, search_flights, get_user, get_button, build_counter],
     middleware=[
         # ActionMiddleware first so deterministic UI actions (increment /
         # decrement) short-circuit the model before CopilotKit injects any

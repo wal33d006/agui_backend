@@ -35,7 +35,7 @@ exactly **one**, chosen at startup by the `AGENT` env var (default `demo`):
 
 | `AGENT` | Module | Purpose |
 | --- | --- | --- |
-| `demo` (default) | `src.demo.agent` | Tools-showcase agent — flights, todos, charts, A2UI, counter, cart, food ordering |
+| `demo` (default) | `src.demo.agent` | Tools-showcase agent — flights, todos, charts, A2UI, counter, cart, food ordering, human-in-the-loop approval |
 | `minimal` | `src.minimal.agent` | One tool (`add_numbers`), CopilotKitMiddleware only — for observing raw AG-UI events |
 
 **Strict isolation rule** (stated in each agent's `agent.py`): a module under `src/<name>/`
@@ -55,7 +55,7 @@ by string, and `langgraph.json` registers them by path (`./src/<name>/agent.py:g
   straight to OpenAI. Tool calls are deliberately serialized because A2UI streaming assumes one
   tool at a time.
 - **Tools** — `query_data`, `*todo_tools`, `*counter_tools`, `*cart_tools`, `*food_tools`,
-  `generate_a2ui`, `search_flights`, `get_user`, `get_button`, `build_counter`.
+  `*approval_tools`, `generate_a2ui`, `search_flights`, `get_user`, `get_button`, `build_counter`.
 - **State** — `DemoAgentState` in `src/demo/state.py` extends `langchain.agents.AgentState`.
   Adds `todos`, plus `NotRequired` mirrored fields: `counter`, `cart`, `food_cart`,
   `selected_restaurant_id`, and the two action-routing slots `pending_action` /
@@ -85,6 +85,34 @@ Routing through the real tools node means `ag_ui_langgraph` emits the standard
 mutation + A2UI refresh + event emission. The same tool works from chat ("set the counter to 7")
 and from clicks. **To add a silent UI action:** add a `@tool`, register it in `tools=[…]`, and add
 a `"actionName": "tool_name"` entry to `ACTION_TOOL_MAP`. The action's `context` becomes the tool args.
+
+## Human-in-the-loop: true `interrupt()` / resume (the approval flow)
+
+Distinct from the click→tool path above: `src/demo/approval.py` (`request_approval`)
+is the **only** tool that genuinely PAUSES the graph mid-run with LangGraph's
+`interrupt(payload)`, instead of short-circuiting before the model. Use it for
+consequential/irreversible actions (the prompt instructs the model to gate those
+through it and do nothing else).
+
+The pause/resume travels over AG-UI with **no custom serve.py wiring** — the
+`ag_ui_langgraph` adapter handles both directions:
+
+1. The tool calls `interrupt({...})` → raises `GraphInterrupt`, suspending the run on
+   the checkpointer (keyed by the client's stable `thread_id`).
+2. The adapter surfaces the pause as a **`CUSTOM` event named `on_interrupt`** whose
+   `value` is exactly the dict passed to `interrupt(...)`, then ends the run.
+3. The client renders an approval card from that payload and sends the decision back
+   as **`forwarded_props.command.resume`**; the adapter resumes via `Command(resume=…)`.
+4. The tool body **re-executes from the top** on resume, and this time `interrupt(...)`
+   *returns* the decision instead of pausing — so keep everything before the
+   `interrupt()` call side-effect free, and act only on the returned value.
+
+The resume decision is `{"approved": true|false}` (the tool also tolerates a bare
+bool/string). **Requires a checkpointer** — `serve.py`'s in-process `MemorySaver`
+is enough for a single process, but resume won't survive restarts or span multiple
+workers; switch to a persistent checkpointer there for production. To add another
+HITL gate: write a `@tool` that calls `interrupt(payload)`, register it in `tools=[…]`,
+and have the client render whatever `payload` shape you choose.
 
 ## A2UI from the backend side
 
