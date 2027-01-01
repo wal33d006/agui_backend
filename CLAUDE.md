@@ -167,9 +167,9 @@ Set in `agent/.env` (read by `serve.py` and, per `langgraph.json`, from `../.env
 
 ## Tech stack
 
-Python 3.12 · uv · `langchain==1.2.15` · `langgraph==1.1.6` · `langchain-openai` ·
-`langchain-anthropic` (installed, not wired) · `copilotkit==0.1.87`
+Python 3.12 · uv · `langchain==1.7.1` · `langgraph==1.3.6` · `langchain-openai` ·
+`copilotkit==0.1.97`
 (`CopilotKitMiddleware`, `StateStreamingMiddleware`, `a2ui`, `LangGraphAGUIAgent`) ·
-`ag-ui-langgraph` (`add_langgraph_fastapi_endpoint`) · FastAPI · uvicorn.
+`ag-ui-langgraph==0.2.0` (`add_langgraph_fastapi_endpoint`) · FastAPI · uvicorn.
 </content>
 </invoke>
